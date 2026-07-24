@@ -115,27 +115,42 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
             }
         }
 
-        // Watchdog anti-freeze simple (n'intervient que si la vidéo joue et reste bloquée)
+        // Watchdog anti-freeze & déblocage de buffer local en fin de vidéo
         viewModelScope.launch {
             var lastPos = -1L
             var stuckCount = 0
+            var bufferStuckCount = 0
             while (true) {
-                delay(1500)
+                delay(1000)
                 val timeSinceSeek = System.currentTimeMillis() - lastSeekTimestamp
-                if (timeSinceSeek < 4000L) {
-                    stuckCount = 0
-                    lastPos = -1L
-                    continue
+                val playbackState = player.playbackState
+                val dur = player.duration.coerceAtLeast(0L)
+                val currentPos = player.currentPosition.coerceAtLeast(0L)
+
+                // 1) Détection de blocage de buffer local près de la fin
+                if (playbackState == Player.STATE_BUFFERING && timeSinceSeek > 1200L) {
+                    bufferStuckCount++
+                    if (bufferStuckCount >= 2) { // Buffering local > 2s
+                        bufferStuckCount = 0
+                        if (dur > 0 && currentPos >= dur - 4000L) {
+                            handlePlaybackEnded()
+                        } else {
+                            player.seekTo((currentPos - 1000L).coerceAtLeast(0L))
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+                } else {
+                    bufferStuckCount = 0
                 }
 
-                if (player.isPlaying && !player.isLoading && player.playbackState == Player.STATE_READY) {
-                    val currentPos = player.currentPosition
+                // 2) Watchdog position bloquée
+                if (timeSinceSeek >= 3000L && player.isPlaying && playbackState == Player.STATE_READY) {
                     if (currentPos == lastPos && currentPos > 0) {
                         stuckCount++
                         if (stuckCount >= 2) { // Bloqué ~3s
                             stuckCount = 0
-                            val dur = player.duration.coerceAtLeast(0L)
-                            if (dur > 0 && currentPos >= dur - 2000L) {
+                            if (dur > 0 && currentPos >= dur - 3000L) {
                                 handlePlaybackEnded()
                             } else {
                                 player.seekTo(currentPos + 300L)
@@ -212,7 +227,8 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
     fun seekTo(posMs: Long) {
         lastSeekTimestamp = System.currentTimeMillis()
         val dur = player.duration.coerceAtLeast(0L)
-        val maxAllowed = if (dur > 1500L) dur - 600L else dur
+        // Guard against seeking past last video keyframe: clamp max position to (dur - 2500ms) for videos > 3s
+        val maxAllowed = if (dur > 3000L) dur - 2500L else if (dur > 1500L) dur - 1000L else dur
         val safePos = posMs.coerceIn(0L, maxAllowed)
 
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)

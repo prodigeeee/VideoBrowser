@@ -71,6 +71,8 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    private var lastSeekTimestamp = 0L
+
     init {
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
 
@@ -109,29 +111,39 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         // Position polling — delay() is non-blocking, safe on Main
         viewModelScope.launch {
             while (true) {
-                delay(500)
-                if (player.isPlaying) {
+                delay(250)
+                if (player.playbackState != Player.STATE_IDLE) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val dur = player.duration.coerceAtLeast(0L)
                     _state.update { it.copy(
-                        position = player.currentPosition,
-                        duration = player.duration.coerceAtLeast(0L),
+                        position = pos,
+                        duration = dur,
                     )}
                 }
             }
         }
 
         // Freeze watchdog — if position doesn't change for ~3s while playing, nudge forward
+        // DOES NOT trigger within 4s of a user seek to prevent interfering with seeking
         viewModelScope.launch {
             var lastPos = -1L
             var stuckCount = 0
             while (true) {
                 delay(1500)
-                if (player.isPlaying && !player.isLoading) {
+                val timeSinceSeek = System.currentTimeMillis() - lastSeekTimestamp
+                if (timeSinceSeek < 4000L) {
+                    stuckCount = 0
+                    lastPos = -1L
+                    continue
+                }
+
+                if (player.isPlaying && !player.isLoading && player.playbackState == Player.STATE_READY) {
                     val currentPos = player.currentPosition
                     if (currentPos == lastPos && currentPos > 0) {
                         stuckCount++
                         if (stuckCount >= 2) { // stuck for ~3s
                             val dur = player.duration.coerceAtLeast(0L)
-                            val target = if (dur > 0) (currentPos + 250L).coerceAtMost(dur) else currentPos + 250L
+                            val target = if (dur > 0) (currentPos + 300L).coerceAtMost(dur) else currentPos + 300L
                             player.seekTo(target)
                             player.play()
                             stuckCount = 0
@@ -155,6 +167,7 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         val safeIndex = startIndex.coerceIn(0, (files.size - 1).coerceAtLeast(0))
         val currentMedia = files.getOrNull(safeIndex) ?: return
 
+        lastSeekTimestamp = System.currentTimeMillis()
         player.stop()
         player.clearMediaItems()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
@@ -170,6 +183,7 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
             totalFiles   = files.size,
             currentIndex = safeIndex,
             title        = currentMedia.name,
+            position     = 0L,
             hasError     = false,
             errorMessage = null,
         )}
@@ -179,23 +193,29 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
     fun togglePlayPause() = if (player.isPlaying) player.pause() else player.play()
 
     fun seekTo(posMs: Long) {
+        lastSeekTimestamp = System.currentTimeMillis()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         player.seekTo(posMs)
+        _state.update { it.copy(position = posMs) }
         showControls()
     }
 
     fun skipForward(ms: Long = 10_000L) {
+        lastSeekTimestamp = System.currentTimeMillis()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         val dur = player.duration.coerceAtLeast(0L)
         val target = if (dur > 0) (player.currentPosition + ms).coerceAtMost(dur) else player.currentPosition + ms
         player.seekTo(target)
+        _state.update { it.copy(position = target) }
         showControls()
     }
 
     fun skipBackward(ms: Long = 10_000L) {
+        lastSeekTimestamp = System.currentTimeMillis()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         val target = (player.currentPosition - ms).coerceAtLeast(0L)
         player.seekTo(target)
+        _state.update { it.copy(position = target) }
         showControls()
     }
 
@@ -205,9 +225,10 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         val nextIdx = if (st.currentIndex + 1 < st.playlist.size) st.currentIndex + 1 else 0
         val nextMedia = st.playlist[nextIdx]
 
+        lastSeekTimestamp = System.currentTimeMillis()
         player.stop()
         player.clearMediaItems()
-        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(nextMedia.file)))
         player.prepare()
         player.playWhenReady = true
@@ -215,6 +236,7 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         _state.update { it.copy(
             currentIndex = nextIdx,
             title        = nextMedia.name,
+            position     = 0L,
             hasError     = false,
             errorMessage = null,
         )}
@@ -227,9 +249,10 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         val prevIdx = if (st.currentIndex - 1 >= 0) st.currentIndex - 1 else st.playlist.size - 1
         val prevMedia = st.playlist[prevIdx]
 
+        lastSeekTimestamp = System.currentTimeMillis()
         player.stop()
         player.clearMediaItems()
-        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(prevMedia.file)))
         player.prepare()
         player.playWhenReady = true
@@ -237,6 +260,7 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         _state.update { it.copy(
             currentIndex = prevIdx,
             title        = prevMedia.name,
+            position     = 0L,
             hasError     = false,
             errorMessage = null,
         )}

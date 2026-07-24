@@ -1,4 +1,4 @@
-﻿package com.example.videobrowser.ui.browser
+package com.example.videobrowser.ui.browser
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -32,24 +32,27 @@ fun VideoThumbnail(
 
     LaunchedEffect(file) {
         bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                MediaMetadataRetriever().use { retriever ->
-                    retriever.setDataSource(file.absolutePath)
-                    val raw = retriever.getFrameAtTime(
-                        0L,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                    ) ?: return@runCatching null
-                    val maxDim = 300
-                    val scale = maxDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1)
-                    if (scale < 1f) {
-                        val w = (raw.width * scale).toInt().coerceAtLeast(1)
-                        val h = (raw.height * scale).toInt().coerceAtLeast(1)
-                        val scaled = Bitmap.createScaledBitmap(raw, w, h, true)
-                        raw.recycle()
-                        scaled
-                    } else raw
-                }
-            }.getOrNull()
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(file.absolutePath)
+                val raw = retriever.getFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: return@withContext null
+                val maxDim = 300
+                val scale = maxDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1)
+                if (scale < 1f) {
+                    val w = (raw.width * scale).toInt().coerceAtLeast(1)
+                    val h = (raw.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(raw, w, h, true)
+                    raw.recycle()
+                    scaled
+                } else raw
+            } catch (_: Exception) {
+                null
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
         }
     }
 

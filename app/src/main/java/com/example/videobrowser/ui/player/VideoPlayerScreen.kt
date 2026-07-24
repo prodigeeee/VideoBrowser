@@ -1,4 +1,4 @@
-﻿package com.example.videobrowser.ui.player
+package com.example.videobrowser.ui.player
 
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -85,7 +85,11 @@ fun VideoPlayerScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { vm.player.pause() }
+        onDispose {
+            vm.player.pause()
+            vm.player.stop()
+            vm.player.clearMediaItems()
+        }
     }
 
     LaunchedEffect(playlist, startIndex) {

@@ -255,16 +255,19 @@ class BrowserRepository(
     private fun getVideoDimensions(f: File): Pair<Int, Int> {
         val cached = dimensionsCache[f.absolutePath]
         if (cached != null) return cached
+        val retriever = android.media.MediaMetadataRetriever()
         return try {
-            val retriever = android.media.MediaMetadataRetriever()
             retriever.setDataSource(f.absolutePath)
             val w = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val h = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            retriever.release()
-            if (rot == 90 || rot == 270) Pair(h, w) else Pair(w, h)
-        } catch (e: Exception) {
+            val dim = if (rot == 90 || rot == 270) Pair(h, w) else Pair(w, h)
+            dimensionsCache[f.absolutePath] = dim
+            dim
+        } catch (_: Exception) {
             Pair(0, 0)
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
         }
     }
 

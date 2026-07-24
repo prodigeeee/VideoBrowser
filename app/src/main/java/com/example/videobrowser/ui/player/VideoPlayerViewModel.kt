@@ -85,8 +85,17 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
                 if (playbackState == Player.STATE_ENDED) {
-                    if (_state.value.loopMode == LoopMode.ALL) {
-                        playNext()
+                    when (_state.value.loopMode) {
+                        LoopMode.ONE -> {
+                            player.seekTo(0L)
+                            player.playWhenReady = true
+                            player.prepare()
+                            player.play()
+                        }
+                        LoopMode.ALL -> playNext()
+                        LoopMode.OFF -> {
+                            _state.update { it.copy(isPlaying = false, position = player.duration.coerceAtLeast(0L)) }
+                        }
                     }
                 }
             }
@@ -190,13 +199,35 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         showControls()
     }
 
-    fun togglePlayPause() = if (player.isPlaying) player.pause() else player.play()
+    fun togglePlayPause() {
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0L)
+            player.playWhenReady = true
+            player.prepare()
+            player.play()
+        } else if (player.isPlaying) {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
 
     fun seekTo(posMs: Long) {
         lastSeekTimestamp = System.currentTimeMillis()
+        val dur = player.duration.coerceAtLeast(0L)
+        val maxAllowed = if (dur > 1000L) dur - 300L else dur
+        val safePos = posMs.coerceIn(0L, maxAllowed)
+
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-        player.seekTo(posMs)
-        _state.update { it.copy(position = posMs) }
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(safePos)
+            player.playWhenReady = true
+            player.prepare()
+            player.play()
+        } else {
+            player.seekTo(safePos)
+        }
+        _state.update { it.copy(position = safePos) }
         showControls()
     }
 
@@ -204,19 +235,16 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         lastSeekTimestamp = System.currentTimeMillis()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         val dur = player.duration.coerceAtLeast(0L)
-        val target = if (dur > 0) (player.currentPosition + ms).coerceAtMost(dur) else player.currentPosition + ms
-        player.seekTo(target)
-        _state.update { it.copy(position = target) }
-        showControls()
+        val maxAllowed = if (dur > 1000L) dur - 300L else dur
+        val target = if (dur > 0) (player.currentPosition + ms).coerceAtMost(maxAllowed) else player.currentPosition + ms
+        seekTo(target)
     }
 
     fun skipBackward(ms: Long = 10_000L) {
         lastSeekTimestamp = System.currentTimeMillis()
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
         val target = (player.currentPosition - ms).coerceAtLeast(0L)
-        player.seekTo(target)
-        _state.update { it.copy(position = target) }
-        showControls()
+        seekTo(target)
     }
 
     fun playNext() {

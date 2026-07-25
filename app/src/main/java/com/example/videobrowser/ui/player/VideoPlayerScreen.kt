@@ -42,7 +42,7 @@ fun VideoPlayerScreen(
     playlist: List<MediaFile>,
     startIndex: Int = 0,
     onBack: () -> Unit,
-    onTagsChanged: () -> Unit = {},
+    onTagsChanged: (file: java.io.File, tags: List<String>) -> Unit = { _, _ -> },
     vm: VideoPlayerViewModel = viewModel(factory = VideoPlayerViewModel.Factory(LocalContext.current)),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -98,10 +98,11 @@ fun VideoPlayerScreen(
     }
 
     // Quand les tags sont modifiés dans le player, notifier le browser
-    // pour qu'il rafraîchisse sa grille sans navigation
+    // avec le fichier exact et ses nouveaux tags (mise à jour in-place,
+    // scroll préservé sans rechargement complet du dossier)
     LaunchedEffect(vm) {
-        vm.tagsChanged.collect {
-            onTagsChanged()
+        vm.tagsChanged.collect { (file, tags) ->
+            onTagsChanged(file, tags)
         }
     }
 

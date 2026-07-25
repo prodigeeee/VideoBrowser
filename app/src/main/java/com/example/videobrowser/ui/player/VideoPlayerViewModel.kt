@@ -74,9 +74,10 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         .build()
 
     /** Emis à chaque fois que les tags du fichier courant sont modifiés depuis le player.
-     *  Le FolderBrowserScreen s'y abonne pour rafraîchir la grille sans renaviguer. */
-    private val _tagsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val tagsChanged: SharedFlow<Unit> = _tagsChanged.asSharedFlow()
+     *  Transporte le fichier modifié et ses nouveaux tags pour permettre une mise à jour
+     *  in-place dans BrowserViewModel (sans rechargement du dossier = scroll préservé). */
+    private val _tagsChanged = MutableSharedFlow<Pair<java.io.File, List<String>>>(extraBufferCapacity = 1)
+    val tagsChanged: SharedFlow<Pair<java.io.File, List<String>>> = _tagsChanged.asSharedFlow()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -363,8 +364,9 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             repo.updateFileTags(currentMedia.file, tags)
-            // Notifie le browser pour qu'il rafraîchisse la grille
-            _tagsChanged.tryEmit(Unit)
+            // Transmet le fichier + les nouveaux tags pour une mise à jour
+            // in-place dans le browser (scroll préservé, pas de rechargement)
+            _tagsChanged.tryEmit(Pair(currentMedia.file, tags))
         }
     }
 

@@ -540,8 +540,19 @@ fun FolderBrowserScreen(
                             IconButton(onClick = { selectedMedia = emptySet() }) {
                                 Icon(Icons.Rounded.Close, "Annuler", tint = TextPrimary)
                             }
-                            Text("${selectedMedia.size} sélectionné(s)", style = MaterialTheme.typography.labelLarge)
+                            Text("${selectedMedia.size} / ${sortedMedia.size}", style = MaterialTheme.typography.labelLarge)
                             Row {
+                                // Tout sélectionner / Désélectionner tout
+                                val allSelected = sortedMedia.isNotEmpty() && selectedMedia.containsAll(sortedMedia)
+                                IconButton(onClick = {
+                                    selectedMedia = if (allSelected) emptySet() else sortedMedia.toSet()
+                                }) {
+                                    Icon(
+                                        if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                                        if (allSelected) "Désélectionner tout" else "Tout sélectionner",
+                                        tint = Amber
+                                    )
+                                }
                                 IconButton(onClick = { if (selectedMedia.isNotEmpty()) showMultiTagDialog = true }) {
                                     Icon(Icons.Rounded.Tag, "Tags", tint = Amber)
                                 }
@@ -789,8 +800,19 @@ fun FolderBrowserScreen(
                         IconButton(onClick = { selectedMedia = emptySet() }) {
                             Icon(Icons.Rounded.Close, "Annuler", tint = TextPrimary)
                         }
-                        Text("${selectedMedia.size} sélectionné(s)", style = MaterialTheme.typography.labelLarge)
+                        Text("${selectedMedia.size} / ${sortedMedia.size}", style = MaterialTheme.typography.labelLarge)
                         Row {
+                            // Tout sélectionner / Désélectionner tout
+                            val allSelected = sortedMedia.isNotEmpty() && selectedMedia.containsAll(sortedMedia)
+                            IconButton(onClick = {
+                                selectedMedia = if (allSelected) emptySet() else sortedMedia.toSet()
+                            }) {
+                                Icon(
+                                    if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                                    if (allSelected) "Désélectionner tout" else "Tout sélectionner",
+                                    tint = Amber
+                                )
+                            }
                             IconButton(onClick = { if (selectedMedia.isNotEmpty()) showMultiTagDialog = true }) {
                                 Icon(Icons.Rounded.Tag, "Tags", tint = Amber)
                             }

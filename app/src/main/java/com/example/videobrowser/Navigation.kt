@@ -164,7 +164,15 @@ fun MainNavigation() {
                         playlist      = dest.playlist,
                         startIndex    = dest.startIndex,
                         onBack        = { videoPlayerDest = null },
-                        onTagsChanged = { browserVm.refreshCurrentDir() },
+                        // Met à jour uniquement le fichier taggé dans le browser
+                        // sans recharger tout le dossier → scroll position préservée
+                        onTagsChanged = { file, tags ->
+                            val mediaFile = browserVm.state.value.mediaInCurrentDir
+                                .find { it.file.absolutePath == file.absolutePath }
+                            if (mediaFile != null) {
+                                browserVm.updateTagsInPlace(mediaFile, tags)
+                            }
+                        },
                     )
                 }
             }

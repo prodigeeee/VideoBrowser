@@ -1,4 +1,4 @@
-﻿package com.example.videobrowser.ui.browser
+package com.example.videobrowser.ui.browser
 
 import android.Manifest
 import android.os.Build
@@ -65,6 +65,8 @@ fun FolderBrowserScreen(
     modifier: Modifier = Modifier,
     vm: BrowserViewModel = viewModel(factory = BrowserViewModel.Factory(LocalContext.current)),
 ) {
+    // vm peut être passé depuis l'extérieur (Navigation.kt) pour partager
+    // le même ViewModel et permettre les callbacks de rafraîchissement des tags
     val state by vm.state.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
 

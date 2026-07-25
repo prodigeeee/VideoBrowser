@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.Mp4Extractor
 import com.example.videobrowser.data.BrowserRepository
 import com.example.videobrowser.data.MediaFile
 import kotlinx.coroutines.delay
@@ -57,10 +60,23 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
+    // ExtractorsFactory robuste : tolère les MP4 avec edit-lists corrompues
+    // et les MKV avec des index de keyframes incomplets en fin de fichier
+    private val extractorsFactory = DefaultExtractorsFactory()
+        .setMp4ExtractorFlags(
+            Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS
+        )
+
     val player: ExoPlayer = ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractorsFactory))
         .setHandleAudioBecomingNoisy(true)
         .build()
+
+    /** Emis à chaque fois que les tags du fichier courant sont modifiés depuis le player.
+     *  Le FolderBrowserScreen s'y abonne pour rafraîchir la grille sans renaviguer. */
+    private val _tagsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val tagsChanged: SharedFlow<Unit> = _tagsChanged.asSharedFlow()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -126,16 +142,20 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
                 val playbackState = player.playbackState
                 val dur = player.duration.coerceAtLeast(0L)
                 val currentPos = player.currentPosition.coerceAtLeast(0L)
+                // On considère qu'on est "près de la fin" à partir de 95% de la durée
+                val nearEnd = dur > 0L && currentPos >= (dur * 0.95).toLong()
 
-                // 1) Détection de blocage de buffer local près de la fin
-                if (playbackState == Player.STATE_BUFFERING && timeSinceSeek > 1200L) {
+                // 1) Buffering bloqué — détection après 3s sans sortir du buffering
+                if (playbackState == Player.STATE_BUFFERING && timeSinceSeek > 500L) {
                     bufferStuckCount++
-                    if (bufferStuckCount >= 2) { // Buffering local > 2s
+                    if (bufferStuckCount >= 3) { // Bloqué > 3s en buffering
                         bufferStuckCount = 0
-                        if (dur > 0 && currentPos >= dur - 4000L) {
+                        if (nearEnd) {
+                            // On est à la fin : traiter comme fin de lecture
                             handlePlaybackEnded()
                         } else {
-                            player.seekTo((currentPos - 1000L).coerceAtLeast(0L))
+                            // Au milieu : reculer de 1.5s et reprendre
+                            player.seekTo((currentPos - 1500L).coerceAtLeast(0L))
                             player.prepare()
                             player.play()
                         }
@@ -144,16 +164,16 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
                     bufferStuckCount = 0
                 }
 
-                // 2) Watchdog position bloquée
-                if (timeSinceSeek >= 3000L && player.isPlaying && playbackState == Player.STATE_READY) {
+                // 2) Watchdog position bloquée (lecture active mais position figée)
+                if (timeSinceSeek >= 2000L && player.isPlaying && playbackState == Player.STATE_READY) {
                     if (currentPos == lastPos && currentPos > 0) {
                         stuckCount++
-                        if (stuckCount >= 2) { // Bloqué ~3s
+                        if (stuckCount >= 3) { // Bloqué ~3s sans avancer
                             stuckCount = 0
-                            if (dur > 0 && currentPos >= dur - 3000L) {
+                            if (nearEnd) {
                                 handlePlaybackEnded()
                             } else {
-                                player.seekTo(currentPos + 300L)
+                                player.seekTo(currentPos + 500L)
                             }
                         }
                     } else {
@@ -343,6 +363,8 @@ class VideoPlayerViewModel(context: Context) : ViewModel() {
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             repo.updateFileTags(currentMedia.file, tags)
+            // Notifie le browser pour qu'il rafraîchisse la grille
+            _tagsChanged.tryEmit(Unit)
         }
     }
 

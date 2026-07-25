@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.roundToInt
 import com.example.videobrowser.data.MediaFile
 import com.example.videobrowser.theme.*
+import com.example.videobrowser.ui.browser.BrowserViewModel
 import com.example.videobrowser.ui.browser.FolderBrowserScreen
 import com.example.videobrowser.ui.settings.SettingsScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,9 +67,13 @@ fun isInPipMode(): Boolean {
 
 @Composable
 fun MainNavigation() {
+    val context = LocalContext.current
     var currentRoute    by remember { mutableStateOf<Any>(Browser) }
     var videoPlayerDest by remember { mutableStateOf<VideoPlayer?>(null) }
-    
+
+    val browserVm: BrowserViewModel = viewModel(
+        factory = BrowserViewModel.Factory(context)
+    )
     val audioVm: AudioPlayerViewModel = viewModel(factory = AudioPlayerViewModel.Factory(LocalContext.current))
     val audioState by audioVm.state.collectAsStateWithLifecycle()
 
@@ -114,6 +119,7 @@ fun MainNavigation() {
                 ) { route ->
                     when (route) {
                         is Browser  -> FolderBrowserScreen(
+                            vm = browserVm,
                             onPlayMedia = { playlist, startIndex ->
                                 val media = playlist.getOrNull(startIndex)
                                 if (media?.isAudio == true) {
@@ -125,6 +131,7 @@ fun MainNavigation() {
                         )
                         is Settings -> SettingsScreen()
                         else        -> FolderBrowserScreen(
+                            vm = browserVm,
                             onPlayMedia = { playlist, startIndex ->
                                 val media = playlist.getOrNull(startIndex)
                                 if (media?.isAudio == true) {
@@ -154,9 +161,10 @@ fun MainNavigation() {
                     )
                 } else {
                     com.example.videobrowser.ui.player.VideoPlayerScreen(
-                        playlist   = dest.playlist,
-                        startIndex = dest.startIndex,
-                        onBack     = { videoPlayerDest = null },
+                        playlist      = dest.playlist,
+                        startIndex    = dest.startIndex,
+                        onBack        = { videoPlayerDest = null },
+                        onTagsChanged = { browserVm.refreshCurrentDir() },
                     )
                 }
             }

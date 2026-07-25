@@ -42,6 +42,7 @@ fun VideoPlayerScreen(
     playlist: List<MediaFile>,
     startIndex: Int = 0,
     onBack: () -> Unit,
+    onTagsChanged: () -> Unit = {},
     vm: VideoPlayerViewModel = viewModel(factory = VideoPlayerViewModel.Factory(LocalContext.current)),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -94,6 +95,14 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(playlist, startIndex) {
         vm.loadPlaylist(playlist, startIndex)
+    }
+
+    // Quand les tags sont modifiés dans le player, notifier le browser
+    // pour qu'il rafraîchisse sa grille sans navigation
+    LaunchedEffect(vm) {
+        vm.tagsChanged.collect {
+            onTagsChanged()
+        }
     }
 
     BackHandler { onBack() }
